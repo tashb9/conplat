@@ -1,97 +1,24 @@
-
 const amqp = require("amqplib");
 const mysql = require("mysql2/promise");
+const { QUEUE_NAME, FAILED_QUEUE_NAME, processMessage } = require("./processor");
 
-// RabbitMQ configuration
-const RABBITMQ_URL = process.env.RABBITMQ_URL;
-const QUEUE_NAME = "jokes_queue";
+const db = mysql.createPool({ host: process.env.DB_HOST || "mysql", user: process.env.DB_USER || "root", password: process.env.DB_PASSWORD, database: process.env.DB_NAME || "campusfixdb", waitForConnections: true, connectionLimit: 10 });
 
-// MySQL connection pool
-const db = mysql.createPool({
-    host: process.env.DB_HOST || "mysql",
-    user: process.env.DB_USER || "root",
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME || "jokesdb",
-    waitForConnections: true,
-    connectionLimit: 10
-});
-
-// Connect to RabbitMQ and consume messages
-async function startETL() {
-    try {
-        console.log("Connecting to RabbitMQ...");
-
-        const connection = await amqp.connect(RABBITMQ_URL);
-        const channel = await connection.createChannel();
-
-        await channel.assertQueue(QUEUE_NAME, {
-            durable: true
-        });
-
-        // Process one message at a time
-        channel.prefetch(1);
-
-        console.log("Connected to RabbitMQ");
-        console.log(`Waiting for messages in ${QUEUE_NAME}`);
-
-        channel.consume(QUEUE_NAME, async (message) => {
-            if (message === null) return;
-
-            try {
-                // Extract message data
-                const joke = JSON.parse(
-                    message.content.toString()
-                );
-
-                const { setup, punchline, type } = joke;
-
-                if (
-                    typeof setup !== "string" || !setup.trim() ||
-                    typeof punchline !== "string" || !punchline.trim() ||
-                    typeof type !== "string" || !type.trim()
-                ) {
-                    throw new Error("Invalid joke message");
-                }
-
-                console.log("Received joke:", joke);
-
-                // Create type if it doesn't already exist
-                await db.query(
-                    "INSERT IGNORE INTO types (name) VALUES (?)",
-                    [type.trim()]
-                );
-
-                // Retrieve type ID
-                const [types] = await db.query(
-                    "SELECT id FROM types WHERE name = ?",
-                    [type.trim()]
-                );
-
-                // Insert joke into MySQL
-                await db.query(
-                    `INSERT INTO jokes (type_id, setup, punchline)
-                     VALUES (?, ?, ?)`,
-                    [types[0].id, setup.trim(), punchline.trim()]
-                );
-
-                console.log("Joke successfully saved to MySQL");
-
-                // Acknowledge only after successful database insertion
-                channel.ack(message);
-
-            } catch (error) {
-                console.error("ETL processing failed:", error.message);
-
-                // Reject failed messages without requeueing
-                channel.nack(message, false, false);
-            }
-        });
-
-    } catch (error) {
-        console.error("ETL startup failed:", error);
-        process.exit(1);
-    }
+async function start() {
+  if (!process.env.RABBITMQ_URL) throw new Error("RABBITMQ_URL must be configured");
+  await db.query("SELECT 1");
+  const connection = await amqp.connect(process.env.RABBITMQ_URL);
+  const channel = await connection.createConfirmChannel();
+  await channel.assertQueue(QUEUE_NAME, { durable: true });
+  await channel.assertQueue(FAILED_QUEUE_NAME, { durable: true });
+  channel.prefetch(1);
+  console.log(`Waiting for messages in ${QUEUE_NAME}; failures go to ${FAILED_QUEUE_NAME}`);
+  await channel.consume(QUEUE_NAME, message => { if (message) void processMessage(channel, db, message); });
+  connection.on("error", error => console.error("RabbitMQ connection error:", error.message));
+  connection.on("close", () => { console.error("RabbitMQ connection closed; stopping for container restart"); process.exit(1); });
+  const shutdown = async () => { try { await channel.close(); await connection.close(); await db.end(); } finally { process.exit(0); } };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
 }
 
-// Start the ETL application
-startETL();
+if (require.main === module) start().catch(error => { console.error("ETL startup failed:", error.message); process.exit(1); });

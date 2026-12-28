@@ -1,0 +1,30 @@
+services:
+  etl:
+    image: wakeuptash/campusfix-etl:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@10.0.1.5:5672
+      DB_HOST: mysql
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: campusfixdb
+    networks:
+      - conplat_appnet
+
+  management:
+    image: wakeuptash/campusfix-management:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      PORT: 3002
+      DB_HOST: mysql
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: campusfixdb
+    ports:
+      - "10.0.1.4:3002:3002"
+    networks:
+      - conplat_appnet
+
+networks:
+  conplat_appnet:
+    external: true

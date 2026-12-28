@@ -1,298 +1,146 @@
-
 const express = require("express");
-const db = require("../db");
 const swaggerUi = require("swagger-ui-express");
-const fs = require("fs/promises");
 const path = require("path");
 const amqp = require("amqplib");
+const { createPublisher, QUEUE_NAME } = require("./broker");
 
-const app = express();
-const PORT = 3001;
+const PORT = Number(process.env.PORT) || 3001;
+const CATEGORIES = ["Maintenance", "Equipment", "IT and Wi-Fi", "Cleaning", "Facilities", "Other"];
 
-// Cache configuration
-const CACHE_DIR = "/cache";
-const CACHE_FILE = path.join(CACHE_DIR, "types.json");
+function createApp({ publisher, isBrokerReady = () => true }) {
+    const app = express();
+    app.use(express.json({ limit: "32kb" }));
+    app.use(express.static(path.join(__dirname, "public")));
 
-// RabbitMQ configuration
-const QUEUE_NAME = "jokes_queue";
-let channel;
+    app.get("/health", (req, res) => {
+        if (!isBrokerReady()) return res.status(503).json({ status: "unavailable", service: "rabbitmq" });
+        res.json({ status: "ok" });
+    });
 
-app.use(express.json());
-app.use(express.static("public"));
+    app.get("/categories", (req, res) => res.json({ categories: CATEGORIES }));
 
-// ==========================================
-// RABBITMQ CONNECTION
-// ==========================================
+    app.post("/submit", async (req, res) => {
+        const { title, description, location, category } = req.body || {};
+        const fields = { title: 255, description: 5000, location: 255, category: 100 };
 
-async function connectRabbitMQ() {
-    while (!channel) {
-        try {
-            const connection = await amqp.connect(
-                process.env.RABBITMQ_URL
-            );
-
-            channel = await connection.createChannel();
-
-            await channel.assertQueue(QUEUE_NAME, {
-                durable: true
-            });
-
-            console.log("Connected to RabbitMQ");
-            console.log(`Queue ready: ${QUEUE_NAME}`);
-
-        } catch (error) {
-            console.error(
-                "RabbitMQ connection failed:",
-                error.message
-            );
-
-            await new Promise(resolve =>
-                setTimeout(resolve, 3000)
-            );
-        }
-    }
-}
-
-// ==========================================
-// GET /types
-// Retrieve types from Joke service
-// Update cache or use fallback
-// ==========================================
-
-app.get("/types", async (req, res) => {
-    try {
-        const response = await fetch(
-            `${process.env.JOKE_SERVICE_URL}/types`
-        );
-
-        if (!response.ok) {
-            throw new Error("Joke service request failed");
+        for (const [field, maxLength] of Object.entries(fields)) {
+            const value = req.body?.[field];
+            if (typeof value !== "string" || !value.trim()) {
+                return res.status(400).json({ message: `Please provide a valid ${field}.` });
+            }
+            if (value.trim().length > maxLength) {
+                return res.status(400).json({ message: `${field} must be ${maxLength} characters or fewer.` });
+            }
         }
 
-        const data = await response.json();
-
-        if (!Array.isArray(data.types)) {
-            throw new Error("Invalid response from Joke service");
+        if (!CATEGORIES.includes(category.trim())) {
+            return res.status(400).json({ message: "Please select a valid issue category." });
+        }
+        if (!isBrokerReady()) {
+            return res.status(503).json({ message: "Issue service is connecting to the message queue. Please try again." });
         }
 
-        await fs.mkdir(CACHE_DIR, {
-            recursive: true
-        });
-
-        await fs.writeFile(
-            CACHE_FILE,
-            JSON.stringify(data, null, 2)
-        );
-
-        console.log("Types retrieved from Joke service");
-        console.log("Cache updated successfully");
-
-        res.json(data);
-
-    } catch (error) {
-        console.error(
-            "Joke service unavailable:",
-            error.message
-        );
-
-        try {
-            const cachedData = await fs.readFile(
-                CACHE_FILE,
-                "utf8"
-            );
-
-            const data = JSON.parse(cachedData);
-
-            console.log("Returning cached joke types");
-
-            res.json(data);
-
-        } catch (cacheError) {
-            console.error(
-                "Cache unavailable:",
-                cacheError.message
-            );
-
-            res.status(502).json({
-                message: "Joke service unavailable and no cache exists"
-            });
-        }
-    }
-});
-
-// ==========================================
-// POST /submit
-// CURRENTLY: Direct MySQL submission
-// RabbitMQ publishing comes next
-// ==========================================
-
-
-app.post("/submit", async (req, res) => {
-    try {
-        const { setup, punchline, type } = req.body;
-
-        // Validate submitted data
-        if (
-            !setup ||
-            !punchline ||
-            !type ||
-            typeof setup !== "string" ||
-            typeof punchline !== "string" ||
-            typeof type !== "string" ||
-            !setup.trim() ||
-            !punchline.trim() ||
-            !type.trim()
-        ) {
-            return res.status(400).json({
-                message: "Please complete all fields."
-            });
-        }
-
-        // Create the message
-        const jokeMessage = {
-            setup: setup.trim(),
-            punchline: punchline.trim(),
-            type: type.trim(),
+        const issue = {
+            title: title.trim(),
+            description: description.trim(),
+            location: location.trim(),
+            category: category.trim(),
             submittedAt: new Date().toISOString()
         };
 
-        // Publish message to RabbitMQ
-        const message = Buffer.from(
-            JSON.stringify(jokeMessage)
-        );
-
-        const published = channel.sendToQueue(
-            QUEUE_NAME,
-            message,
-            {
-                persistent: true,
-                contentType: "application/json"
-            }
-        );
-
-        if (!published) {
-            throw new Error("RabbitMQ write buffer is full");
+        try {
+            await publisher(issue);
+            return res.status(202).json({ message: "Issue submitted successfully.", submittedAt: issue.submittedAt });
+        } catch (error) {
+            console.error("Issue publish failed:", error.message);
+            return res.status(503).json({ message: "We could not queue your report. Please try again." });
         }
-
-        console.log("Joke published to RabbitMQ:", jokeMessage);
-
-        res.status(202).json({
-            message: "Joke submitted successfully and queued for processing!"
-        });
-
-    } catch (error) {
-        console.error("Joke submission error:", error);
-
-        res.status(500).json({
-            message: "Unable to submit joke"
-        });
-    }
-});
-
-
-// ==========================================
-// SWAGGER DOCUMENTATION
-// ==========================================
-
-const swaggerDocument = {
-    openapi: "3.0.0",
-
-    info: {
-        title: "Submit Application API",
-        version: "1.0.0",
-        description: "API for submitting jokes and retrieving joke types."
-    },
-
-    servers: [
-        {
-            url: "http://localhost:3001"
-        }
-    ],
-
-    paths: {
-        "/types": {
-            get: {
-                summary: "Get all joke types",
-                responses: {
-                    200: {
-                        description: "List of joke types"
-                    },
-                    502: {
-                        description: "Joke service unavailable and no cache exists"
-                    }
-                }
-            }
-        },
-
-        "/submit": {
-            post: {
-                summary: "Submit a new joke",
-
-                requestBody: {
-                    required: true,
-
-                    content: {
-                        "application/json": {
-                            schema: {
-                                type: "object",
-
-                                required: [
-                                    "setup",
-                                    "punchline",
-                                    "type"
-                                ],
-
-                                properties: {
-                                    setup: {
-                                        type: "string"
-                                    },
-
-                                    punchline: {
-                                        type: "string"
-                                    },
-
-                                    type: {
-                                        type: "string"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-
-                responses: {
-                    201: {
-                        description: "Joke submitted successfully"
-                    },
-
-                    400: {
-                        description: "Incomplete submission"
-                    },
-
-                    500: {
-                        description: "Submission failed"
-                    }
-                }
-            }
-        }
-    }
-};
-
-// Swagger UI
-app.use(
-    "/docs",
-    swaggerUi.serve,
-    swaggerUi.setup(swaggerDocument)
-);
-
-// ==========================================
-// START SERVER AFTER RABBITMQ CONNECTION
-// ==========================================
-
-connectRabbitMQ().then(() => {
-    app.listen(PORT, () => {
-        console.log(
-            `Submit Application running on port ${PORT}`
-        );
     });
+
+    app.use((error, req, res, next) => {
+        if (error.type === "entity.parse.failed") return res.status(400).json({ message: "Request body must be valid JSON." });
+        console.error("Submission API error:", error.message);
+        res.status(500).json({ message: "Unexpected submission service error." });
+    });
+
+    const swaggerDocument = {
+        openapi: "3.0.0",
+        info: { title: "CampusFix Submission API", version: "1.0.0" },
+        paths: {
+            "/categories": { get: { summary: "List accepted issue categories", responses: { 200: { description: "Available categories" } } } },
+            "/submit": {
+                post: {
+                    summary: "Queue a campus issue report",
+                    requestBody: { required: true, content: { "application/json": { schema: {
+                        type: "object", required: ["title", "description", "location", "category"],
+                        properties: {
+                            title: { type: "string", maxLength: 255 },
+                            description: { type: "string", maxLength: 5000 },
+                            location: { type: "string", maxLength: 255 },
+                            category: { type: "string", enum: CATEGORIES }
+                        }
+                    } } } },
+                    responses: { 202: { description: "Issue queued" }, 400: { description: "Invalid issue fields" }, 503: { description: "RabbitMQ unavailable" } }
+                }
+            }
+        }
+    };
+    app.use("/docs", swaggerUi.serve, swaggerUi.setup(swaggerDocument));
+    return app;
+}
+
+async function start() {
+    const rabbitUrl = process.env.RABBITMQ_URL;
+    if (!rabbitUrl) throw new Error("RABBITMQ_URL must be configured");
+
+    let channel;
+    let connecting = false;
+    const connectRabbitMQ = async () => {
+        if (connecting) return;
+        connecting = true;
+        try {
+            while (!channel) {
+                try {
+                    const connection = await amqp.connect(rabbitUrl);
+                    const nextChannel = await connection.createConfirmChannel();
+                    await nextChannel.assertQueue(QUEUE_NAME, { durable: true });
+                    channel = nextChannel;
+                    connection.on("close", () => {
+                        channel = undefined;
+                        console.error("RabbitMQ connection closed; reconnecting");
+                        void connectRabbitMQ();
+                    });
+                    connection.on("error", error => console.error("RabbitMQ connection error:", error.message));
+                    console.log(`Connected to RabbitMQ queue ${QUEUE_NAME}`);
+                } catch (error) {
+                    console.error("RabbitMQ connection failed:", error.message);
+                    await new Promise(resolve => setTimeout(resolve, 3000));
+                }
+            }
+        } finally {
+            connecting = false;
+        }
+    };
+
+    const app = createApp({
+        publisher: createPublisher(() => channel),
+        isBrokerReady: () => Boolean(channel)
+    });
+    const server = app.listen(PORT, () => console.log(`CampusFix submission service listening on ${PORT}`));
+    void connectRabbitMQ();
+
+    const shutdown = async () => {
+        server.close();
+        try { await channel?.close(); } catch {}
+        process.exit(0);
+    };
+    process.on("SIGTERM", shutdown);
+    process.on("SIGINT", shutdown);
+}
+
+if (require.main === module) start().catch(error => {
+    console.error("Submission service startup failed:", error.message);
+    process.exit(1);
 });
+
+module.exports = { createApp, CATEGORIES };

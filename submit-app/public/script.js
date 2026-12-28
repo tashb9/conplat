@@ -1,72 +1,53 @@
-const jokeForm = document.getElementById("jokeForm");
-const jokeTypeDropdown = document.getElementById("jokeType");
-const newTypeInput = document.getElementById("newType");
+const form = document.getElementById("issueForm");
+const categorySelect = document.getElementById("category");
 const message = document.getElementById("message");
+const submitButton = document.getElementById("submitButton");
 
-// Load joke types from the database
-async function loadJokeTypes() {
-    const response = await fetch("/types");
-    const data = await response.json();
-
-    const selectedType = jokeTypeDropdown.value;
-
-    jokeTypeDropdown.innerHTML = "";
-
-    const defaultOption = document.createElement("option");
-    defaultOption.value = "";
-    defaultOption.textContent = "Select a type";
-    jokeTypeDropdown.appendChild(defaultOption);
-
-    data.types.forEach(type => {
-        const option = document.createElement("option");
-        option.value = type;
-        option.textContent = type;
-        jokeTypeDropdown.appendChild(option);
-    });
-
-    if (data.types.includes(selectedType)) {
-        jokeTypeDropdown.value = selectedType;
+async function loadCategories() {
+    try {
+        const response = await fetch("/categories");
+        const data = await response.json();
+        if (!response.ok || !Array.isArray(data.categories)) throw new Error(data.message || "Could not load issue categories.");
+        for (const category of data.categories) {
+            const option = document.createElement("option");
+            option.value = category;
+            option.textContent = category;
+            categorySelect.appendChild(option);
+        }
+    } catch (error) {
+        message.textContent = error.message;
+        message.classList.add("error");
+        categorySelect.disabled = true;
+        submitButton.disabled = true;
     }
 }
 
-// Load types when page opens
-loadJokeTypes();
-
-// Refresh types when dropdown is opened
-jokeTypeDropdown.addEventListener("focus", loadJokeTypes);
-
-// Submit joke
-jokeForm.addEventListener("submit", async (event) => {
+form.addEventListener("submit", async event => {
     event.preventDefault();
+    message.textContent = "";
+    message.className = "message";
+    submitButton.disabled = true;
+    submitButton.firstElementChild.textContent = "Sending report…";
 
-    const setup = document.getElementById("setup").value.trim();
-    const punchline = document.getElementById("punchline").value.trim();
-
-    const type = newTypeInput.value.trim() || jokeTypeDropdown.value;
-
-    if (!setup || !punchline || !type) {
-        message.textContent = "Please complete all fields.";
-        return;
-    }
-
-    const response = await fetch("/submit", {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-            setup,
-            punchline,
-            type
-        })
-    });
-
-    const data = await response.json();
-
-    message.textContent = data.message;
-
-    if (response.ok) {
-        jokeForm.reset();
-        loadJokeTypes();
+    const report = Object.fromEntries(new FormData(form).entries());
+    try {
+        const response = await fetch("/submit", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(report)
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || "Unable to submit your report.");
+        message.textContent = "Thanks — your report has been sent to the campus team.";
+        message.classList.add("success");
+        form.reset();
+    } catch (error) {
+        message.textContent = error.message || "Something went wrong. Please try again.";
+        message.classList.add("error");
+    } finally {
+        submitButton.disabled = false;
+        submitButton.firstElementChild.textContent = "Send issue report";
     }
 });
+
+loadCategories();

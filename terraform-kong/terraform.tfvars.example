@@ -1,0 +1,2 @@
+subscription_id = "YOUR_AZURE_SUBSCRIPTION_ID"
+admin_source_ip = "YOUR_PUBLIC_IP/32"

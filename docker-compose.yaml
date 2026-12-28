@@ -1,85 +1,94 @@
 services:
-  joke:
-    build:
-      context: .
-      dockerfile: joke-app/Dockerfile
-    env_file: .env
-    environment:
-      PORT: 3000
-    ports:
-      - "3000:3000"
-    depends_on:
-      mysql:
-        condition: service_healthy
-    networks:
-      - appnet
-
   submit:
     build:
       context: .
-      dockerfile: submit-app/Dockerfile
-    env_file: .env
+      dockerfile: submit-app/dockerfile
     environment:
       PORT: 3001
-      JOKE_SERVICE_URL: http://joke:3000
-      RABBITMQ_URL: amqp://admin:admin123@rabbitmq:5672
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?Set RABBITMQ_USER in .env}:${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}@rabbitmq:5672
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
     depends_on:
-      mysql:
+      rabbitmq:
         condition: service_healthy
     networks:
       - appnet
-    volumes:
-      - submit-types-cache:/cache
+    restart: unless-stopped
 
   mysql:
     image: mysql:8.4
     container_name: conplat-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: root123
-      MYSQL_DATABASE: jokesdb
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_DATABASE: campusfixdb
     ports:
-      - "3306:3306"
+      - "127.0.0.1:3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot123"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -p$${MYSQL_ROOT_PASSWORD} --silent"]
       interval: 5s
       timeout: 3s
       retries: 20
     networks:
       - appnet
 
-
   rabbitmq:
     image: rabbitmq:3-management
     container_name: conplat-rabbitmq
     restart: unless-stopped
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     environment:
-      RABBITMQ_DEFAULT_USER: admin
-      RABBITMQ_DEFAULT_PASS: admin123
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     networks:
       - appnet
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   etl:
     build:
       context: .
       dockerfile: etl-app/dockerfile
-    env_file: .env
     environment:
-      RABBITMQ_URL: amqp://admin:admin123@rabbitmq:5672
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?Set RABBITMQ_USER in .env}:${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}@rabbitmq:5672
+      DB_HOST: mysql
+      DB_USER: root
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_NAME: campusfixdb
     depends_on:
       mysql:
         condition: service_healthy
       rabbitmq:
-        condition: service_started
+        condition: service_healthy
+    networks:
+      - appnet
+    restart: unless-stopped
+
+  management:
+    build:
+      context: .
+      dockerfile: management-app/dockerfile
+    environment:
+      PORT: 3002
+      DB_HOST: mysql
+      DB_USER: root
+      DB_NAME: campusfixdb
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:3002:3002"
+    depends_on:
+      mysql:
+        condition: service_healthy
     networks:
       - appnet
     restart: unless-stopped
@@ -90,5 +99,4 @@ networks:
 
 volumes:
   mysql-data:
-  submit-types-cache:
   rabbitmq-data:

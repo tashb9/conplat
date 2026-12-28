@@ -1,6 +1,33 @@
 
+# Dependencies
 node_modules/
+
+# Environment variables and secrets
 .env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+
+# Database storage and exports
 mysql-data/
+*.sql
+*.sql.gz
+!init.sql
+
+# Docker archives
+*.tar
+*.tar.gz
+
+# Terraform generated files and secrets
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# Logs
 *.log
+
+# Operating system files
 .DS_Store
+Thumbs.db

@@ -1,0 +1,20 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
+:root { font-family: 'DM Sans', sans-serif; color: #172b29; background: #f5f7f3; font-synthesis: none; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 13% 22%, #e9f1e8 0, transparent 42%), #f5f7f3; }
+.topbar { height: 76px; padding: 0 max(6vw, calc((100vw - 1220px) / 2)); display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e5eae3; background: rgba(255,255,255,.7); color: #657570; font-size: 13px; font-weight: 600; }
+.brand { display: flex; align-items: center; gap: 11px; color: #173f37; text-decoration: none; font: 800 19px Manrope, sans-serif; letter-spacing: -.5px; }
+.brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: #d9ece1; color: #17694f; }
+.layout { max-width: 1120px; margin: 64px auto 50px; padding: 0 24px; display: grid; grid-template-columns: .9fr 1.1fr; gap: clamp(38px, 8vw, 110px); align-items: center; }
+.intro { padding: 24px 0; }.eyebrow { margin: 0 0 13px; color: #458269; font-size: 11px; font-weight: 700; letter-spacing: 1.65px; text-transform: uppercase; }
+h1,h2 { margin: 0; color: #173b34; font-family: Manrope,sans-serif; letter-spacing: -1.6px; }h1 { max-width: 470px; font-size: clamp(38px,4.6vw,58px); line-height: 1.1; }
+.intro-copy { max-width: 430px; margin: 20px 0 34px; color: #63726d; font-size: 16px; line-height: 1.75; }
+.step { display: flex; gap: 14px; align-items: flex-start; margin: 22px 0; }.step-icon { flex: 0 0 34px; height: 34px; display: grid; place-items: center; border-radius: 12px; background: #e4efe6; color: #38755a; font-weight: 700; }.step strong,.step small { display: block; }.step strong { margin: 1px 0 4px; font-size: 14px; }.step small { max-width: 305px; color: #77837f; font-size: 12px; line-height: 1.55; }
+.form-panel { padding: 36px clamp(24px,4vw,46px) 26px; border: 1px solid #edf0eb; border-radius: 18px; background: #fff; box-shadow: 0 20px 70px rgba(27,57,44,.08); }.form-heading { margin-bottom: 25px; }.form-heading .eyebrow { margin-bottom: 9px; }h2 { font-size: 25px; letter-spacing: -.7px; }.form-heading>p:last-child { margin: 9px 0 0; color: #7b8781; font-size: 12px; }
+.required { color: #c25f4c; }label { display: block; margin: 17px 0 7px; color: #334742; font-size: 12px; font-weight: 700; }
+input,textarea,select { width: 100%; border: 1px solid #dfe6e0; border-radius: 8px; outline: none; background: #fcfdfb; color: #21352f; font: 13px 'DM Sans',sans-serif; }input,select { height: 44px; padding: 0 12px; }textarea { min-height: 105px; padding: 12px; resize: vertical; line-height: 1.5; }input::placeholder,textarea::placeholder { color: #a2aca6; }input:focus,textarea:focus,select:focus { border-color: #65a180; box-shadow: 0 0 0 3px #e6f2e9; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }button { width: 100%; height: 48px; margin-top: 23px; padding: 0 16px; display: flex; justify-content: space-between; align-items: center; border: 0; border-radius: 8px; background: #1c604c; color: #fff; font: 700 13px 'DM Sans',sans-serif; cursor: pointer; }button:hover { background: #174f3f; }button:disabled { opacity: .65; cursor: wait; }button span:last-child { font-size: 19px; }
+.message { min-height: 18px; margin: 11px 0 0; font-size: 12px; }.message.success { color: #27744e; }.message.error { color: #b4493b; }.privacy-note { margin: 12px 0 0; color: #89938d; font-size: 10px; line-height: 1.5; }
+footer { padding: 19px 24px 26px; color: #85918b; text-align: center; font-size: 11px; }footer span { padding: 0 5px; color: #b1bbb4; }
+@media(max-width:760px){.topbar{height:66px;padding:0 21px}.layout{margin:30px auto;grid-template-columns:1fr;gap:22px}.intro{padding:13px 0 0}h1{font-size:40px}.intro-copy{margin:14px 0 20px;font-size:14px}.step{display:none}.form-panel{padding:27px 22px 21px}}
+@media(max-width:420px){.field-row{grid-template-columns:1fr;gap:0}}

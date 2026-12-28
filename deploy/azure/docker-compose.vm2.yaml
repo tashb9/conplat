@@ -1,0 +1,15 @@
+services:
+  submit:
+    image: wakeuptash/campusfix-submit:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      PORT: 3001
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+    ports:
+      - "3001:3001"
+    networks:
+      - azureuser_appnet
+
+networks:
+  azureuser_appnet:
+    external: true

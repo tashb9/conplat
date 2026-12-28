@@ -1,0 +1,39 @@
+_format_version: "3.0"
+
+services:
+  - name: campusfix-submit
+    url: http://10.0.1.5:3001
+    routes:
+      - name: campusfix-student-pages
+        paths:
+          - /
+        strip_path: false
+
+  - name: campusfix-management
+    url: http://10.0.1.4:3002
+    routes:
+      - name: campusfix-management-page
+        paths:
+          - /management
+        strip_path: true
+
+      - name: campusfix-management-assets
+        paths:
+          - /management.css
+          - /management.js
+        strip_path: false
+
+      - name: campusfix-issues-api
+        paths:
+          - /issues
+        strip_path: false
+
+      - name: campusfix-management-docs
+        paths:
+          - /management-docs
+        strip_path: false
+
+    plugins:
+      - name: basic-auth
+        config:
+          hide_credentials: true
